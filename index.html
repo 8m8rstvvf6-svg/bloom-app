@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>для тебя — bloom.py</title>
+  <!-- Официальный SDK Telegram Mini Apps (безопасный fallback вне Telegram) -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #050408;
+      color: #fdf2f8;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Шапка-имитация Telegram Mini App (автоматически скрывается внутри реального Telegram) */
+    #tgChrome {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 48px;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      background: rgba(9, 6, 13, 0.92);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid rgba(255, 110, 175, 0.14);
+    }
+
+    body.in-telegram #tgChrome {
+      display: none;
+    }
+
+    .tg-btn {
+      font-family: inherit;
+      font-size: 11px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f8fafc;
+      cursor: pointer;
+      transition: background 0.2s ease, transform 0.15s ease;
+    }
+
+    .tg-btn:active {
+      transform: scale(0.95);
+    }
+
+    .tg-btn-accent {
+      background: rgba(255, 42, 127, 0.20);
+      border-color: rgba(255, 133, 179, 0.35);
+      color: #ffe6f0;
+    }
+
+    .tg-title-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      line-height: 1.15;
+    }
+
+    .tg-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: #fff1f2;
+      letter-spacing: 0.02em;
+    }
+
+    .tg-subtitle {
+      font-size: 9px;
+      color: rgba(255, 133, 179, 0.85);
+    }
+
+    /* Основной viewport */
+    #appViewport {
+      position: fixed;
+      inset: 0;
+      padding-top: 48px;
+      background-color: #050408;
+    }
+
+    body.in-telegram #appViewport {
+      padding-top: 0;
+    }
+
+    /* Полноэкранный Canvas для 3D ASCII-розы */
+    #bloomCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    /* Интерфейс поверх Canvas */
+    #hud {
+      position: relative;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      width: 100%;
+      height: 100%;
+      padding: 12px 12px 12px;
+      pointer-events: none;
+    }
+
+    .header {
+      width: 100%;
+      display: flex;
+      justify-content: center;
+    }
+
+    .title-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 16px;
+      border-radius: 999px;
+      background: rgba(12, 6, 16, 0.65);
+      border: 1px solid rgba(255, 120, 178, 0.28);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 0 26px rgba(255, 42, 127, 0.28);
+    }
+
+    .title-text {
+      font-size: 14.5px;
+      font-weight: 600;
+      letter-spacing: 0.09em;
+      color: #ffeaf4;
+      text-shadow: 0 0 12px rgba(255, 42, 127, 0.78);
+    }
+
+    .cursor-blink {
+      display: inline-block;
+      width: 2px;
+      height: 14px;
+      background: #ff2a7f;
+      box-shadow: 0 0 10px #ff2a7f;
+      animation: blink 1s step-end infinite;
+    }
+
+    @keyframes blink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+
+    .footer {
+      width: 100%;
+      max-width: 440px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .glass-btn {
+      font-family: inherit;
+      font-size: 11px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(16, 8, 20, 0.80);
+      border: 1px solid rgba(255, 133, 179, 0.28);
+      color: #ffeaf4;
+      cursor: pointer;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55), 0 0 14px rgba(255, 42, 127, 0.18);
+      transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+    }
+
+    .glass-btn:hover, .glass-btn:active {
+      background: rgba(255, 42, 127, 0.28);
+      border-color: rgba(255, 133, 179, 0.76);
+      transform: translateY(-1px);
+    }
+
+    .glass-btn.active {
+      background: rgba(255, 42, 127, 0.30);
+      border-color: rgba(255, 234, 244, 0.72);
+      box-shadow: 0 0 18px rgba(255, 42, 127, 0.42);
+    }
+
+    /* Компактное окно терминала bloom.py — main() */
+    .terminal-card {
+      background: rgba(9, 6, 13, 0.84);
+      border: 1px solid rgba(255, 133, 179, 0.16);
+      border-radius: 14px;
+      overflow: hidden;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.82), 0 0 26px rgba(255, 42, 127, 0.12);
+    }
+
+    .terminal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .mac-dots {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      width: 40px;
+    }
+
+    .dot {
+      width: 8.5px;
+      height: 8.5px;
+      border-radius: 50%;
+    }
+    .dot-red { background: #ff5f56; }
+    .dot-yellow { background: #ffbd2e; }
+    .dot-green { background: #27c93f; }
+
+    .terminal-title {
+      font-size: 10.5px;
+      color: #e2e8f0;
+      letter-spacing: 0.04em;
+    }
+
+    .code-viewport {
+      position: relative;
+      height: 68px;
+      padding: 5px 12px;
+      overflow: hidden;
+      mask-image: linear-gradient(to bottom, transparent 0%, black 20%, black 82%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 20%, black 82%, transparent 100%);
+    }
+
+    #codeStream {
+      font-size: 10px;
+      line-height: 1.48;
+      white-space: pre;
+      color: rgba(248, 220, 234, 0.86);
+      will-change: transform;
+    }
+
+    .kw { color: #ff7ab8; }
+    .fn { color: #f9a8d4; }
+    .num { color: #fda4af; }
+    .str { color: #ffe4e6; }
+
+    #toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 60;
+      padding: 7px 15px;
+      border-radius: 999px;
+      background: rgba(255, 42, 127, 0.92);
+      color: #fff1f2;
+      font-size: 11.5px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+
+    @media (min-width: 640px) {
+      .title-text { font-size: 16px; }
+      .code-viewport { height: 78px; }
+      #codeStream { font-size: 10.5px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Верхняя панель предпросмотра Telegram Mini App (скрывается внутри реального Telegram) -->
+  <div id="tgChrome">
+    <button id="tgCloseBtn" type="button" class="tg-btn">Закрыть</button>
+    <div class="tg-title-wrap">
+      <span class="tg-title">bloom.py · mini app</span>
+      <span class="tg-subtitle">telegram preview</span>
+    </div>
+    <button id="tgShareBtn" type="button" class="tg-btn tg-btn-accent">Ссылка</button>
+  </div>
+
+  <!-- Основной viewport -->
+  <div id="appViewport">
+    <canvas id="bloomCanvas"></canvas>
+
+    <div id="hud">
+      <header class="header">
+        <div class="title-pill">
+          <span class="title-text">для тебя: Амалия</span>
+          <span class="cursor-blink"></span>
+        </div>
+      </header>
+
+      <footer class="footer">
+        <div class="controls-row">
+          <button id="replayBtn" type="button" class="glass-btn">↻ Распуститься</button>
+          <button id="paletteBtn" type="button" class="glass-btn active">✦ Неон</button>
+        </div>
+
+        <div class="terminal-card">
+          <div class="terminal-header">
+            <div class="mac-dots">
+              <span class="dot dot-red"></span>
+              <span class="dot dot-yellow"></span>
+              <span class="dot dot-green"></span>
+            </div>
+            <span class="terminal-title">bloom.py — main()</span>
+            <span style="width: 40px;"></span>
+          </div>
+          <div class="code-viewport">
+            <div id="codeStream"></div>
+          </div>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script>
+    (function () {
+      // --- Уведомление (без alert) ---
+      const toastEl = document.getElementById("toast");
+      let toastTimer = null;
+      function showToast(msg) {
+        if (!toastEl) return;
+        toastEl.textContent = msg;
+        toastEl.style.opacity = "1";
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { toastEl.style.opacity = "0"; }, 2000);
+      }
+
+      // --- Безопасная инициализация Telegram Mini App SDK ---
+      let tgApp = null;
+      try {
+        if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) {
+          tgApp = window.Telegram.WebApp;
+          document.body.classList.add("in-telegram");
+          tgApp.ready();
+          tgApp.expand();
+          if (typeof tgApp.setHeaderColor === "function") tgApp.setHeaderColor("#050408");
+          if (typeof tgApp.setBackgroundColor === "function") tgApp.setBackgroundColor("#050408");
+        }
+      } catch (_) {}
+
+      const tgCloseBtn = document.getElementById("tgCloseBtn");
+      if (tgCloseBtn) {
+        tgCloseBtn.addEventListener("click", () => {
+          if (tgApp && typeof tgApp.close === "function") tgApp.close();
+          else showToast("Предпросмотр Mini App закрыт");
+        });
+      }
+
+      const tgShareBtn = document.getElementById("tgShareBtn");
+      if (tgShareBtn) {
+        tgShareBtn.addEventListener("click", () => {
+          const url = window.location.href;
+          try {
+            const ta = document.createElement("textarea");
+            ta.value = url;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            showToast("Ссылка скопирована");
+          } catch (_) {
+            showToast("Скопируйте адрес из строки браузера");
+          }
+        });
+      }
+
+      // --- Бегущий код в терминале bloom.py — main() ---
+      const codeStreamEl = document.getElementById("codeStream");
+      const CODE_HTML = [
+        `<span class="kw">LAYERS</span> = [(<span class="num">4</span>, <span class="num">0.44</span>), (<span class="num">5</span>, <span class="num">0.60</span>), (<span class="num">7</span>, <span class="num">0.76</span>), (<span class="num">9</span>, <span class="num">0.91</span>), (<span class="num">11</span>, <span class="num">1.05</span>), (<span class="num">13</span>, <span class="num">1.18</span>)]`,
+        `<span class="kw">WORD</span> = <span class="str">"для•тебя•"</span>`,
+        ``,
+        `<span class="kw">def</span> <span class="fn">petal</span>(layer, i, u, v, bloom):`,
+        `    k, length = LAYERS[layer]`,
+        `    phi = <span class="num">2</span> * math.pi * i / k + layer * <span class="num">2.39996</span>`,
+        `    tilt = <span class="fn">mix</span>(<span class="num">0.08</span>, <span class="num">0.24</span> + layer * <span class="num">0.22</span>, <span class="fn">ease</span>(bloom))`,
+        `    ruffle = math.<span class="fn">sin</span>(v * <span class="num">3</span> * math.pi) * <span class="num">0.032</span> * u * u`,
+        `    <span class="kw">return</span> <span class="fn">project</span>(phi, u * length, tilt + ruffle, v)`,
+        ``,
+        `<span class="kw">def</span> <span class="fn">render</span>(screen, t):`,
+        `    bloom = <span class="fn">ease</span>((t - <span class="num">0.35</span>) / <span class="num">4.8</span>)`,
+        `    zbuf = [[math.inf] * cols <span class="kw">for</span> _ <span class="kw">in</span> <span class="fn">range</span>(rows)]`,
+        `    <span class="kw">for</span> layer, (k, _) <span class="kw">in</span> <span class="fn">enumerate</span>(LAYERS):`,
+        `        <span class="kw">for</span> u, v <span class="kw">in</span> <span class="fn">grid</span>(<span class="num">30</span>, <span class="num">22</span>):`,
+        `            p, n = <span class="fn">petal</span>(layer, i, u, v, bloom)`,
+        `            x, y, depth = <span class="fn">project</span>(p, yaw=t * <span class="num">0.28</span>)`,
+        `            <span class="kw">if</span> depth &lt; zbuf[y][x]:`,
+        `                zbuf[y][x] = depth`,
+        `                ch = WORD[(x + y * <span class="num">3</span>) % <span class="fn">len</span>(WORD)]`,
+        `                <span class="fn">subsurface_glow</span>(x, y, t, n, u, v)`
+      ].join("\n");
+
+      if (codeStreamEl) {
+        codeStreamEl.innerHTML = CODE_HTML + "\n\n" + CODE_HTML + "\n\n";
+      }
+
+      // --- Основной Canvas + 2 Offscreen Glow Canvases ---
+      const canvas = document.getElementById("bloomCanvas");
+      const ctx = canvas ? canvas.getContext("2d", { alpha: false }) : null;
+      if (!canvas || !ctx) return;
+
+      const glowCanvas1 = document.createElement("canvas");
+      const glowCtx1 = glowCanvas1.getContext("2d");
+      const glowCanvas2 = document.createElement("canvas");
+      const glowCtx2 = glowCanvas2.getContext("2d");
+
+      const WORD = "для•тебя•";
+
+      // 6 пышных скульптурных слоёв розы/пиона (золотой угол 2.39996 рад)
+      const LAYERS = [
+        { k: 4,  len: 0.44, maxW: 0.38, r0: 0.03, tilt0: 0.04, tilt1: 0.24, curl: 0.32, cup: 0.14, yOff:  0.19, delay: 0.40, ao: 0.50 },
+        { k: 5,  len: 0.60, maxW: 0.43, r0: 0.06, tilt0: 0.09, tilt1: 0.44, curl: 0.40, cup: 0.16, yOff:  0.13, delay: 0.31, ao: 0.62 },
+        { k: 7,  len: 0.76, maxW: 0.47, r0: 0.09, tilt0: 0.14, tilt1: 0.66, curl: 0.49, cup: 0.18, yOff:  0.07, delay: 0.22, ao: 0.74 },
+        { k: 9,  len: 0.91, maxW: 0.49, r0: 0.12, tilt0: 0.19, tilt1: 0.89, curl: 0.56, cup: 0.19, yOff:  0.01, delay: 0.14, ao: 0.85 },
+        { k: 11, len: 1.05, maxW: 0.51, r0: 0.15, tilt0: 0.25, tilt1: 1.13, curl: 0.63, cup: 0.18, yOff: -0.06, delay: 0.06, ao: 0.93 },
+        { k: 13, len: 1.18, maxW: 0.53, r0: 0.18, tilt0: 0.31, tilt1: 1.36, curl: 0.68, cup: 0.16, yOff: -0.13, delay: 0.00, ao: 1.00 }
+      ];
+
+      // Парящие микро-искры и мягкое боке вокруг цветка
+      const EMBERS = [];
+      for (let i = 0; i < 34; i++) {
+        EMBERS.push({
+          x: Math.random(),
+          y: Math.random(),
+          r: 0.8 + Math.random() * 2.2,
+          vy: 0.016 + Math.random() * 0.028,
+          drift: (Math.random() - 0.5) * 0.015,
+          phase: Math.random() * Math.PI * 2,
+          twinkleSpeed: 1.2 + Math.random() * 2.4,
+          hueOffset: Math.random() * 26 - 10
+        });
+      }
+
+      let width = 0, height = 0, dpr = 1;
+      let cols = 90, rows = 60, cellW = 4.2, cellH = 5.2;
+      let gridX = 0, gridY = 0;
+
+      // Переиспользуемые TypedArrays (нулевые аллокации в цикле анимации)
+      let zbuf = new Float32Array(0);
+      let lumBuf = new Float32Array(0);
+      let rimBuf = new Float32Array(0);
+      let sssBuf = new Float32Array(0);
+      let uBuf = new Float32Array(0);
+      let layerBuf = new Uint8Array(0);
+
+      function allocateBuffers() {
+        const total = cols * rows;
+        zbuf = new Float32Array(total);
+        lumBuf = new Float32Array(total);
+        rimBuf = new Float32Array(total);
+        sssBuf = new Float32Array(total);
+        uBuf = new Float32Array(total);
+        layerBuf = new Uint8Array(total);
+      }
+
+      function resize() {
+        const host = document.getElementById("appViewport");
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = Math.max(1, host ? host.clientWidth : window.innerWidth);
+        height = Math.max(1, host ? host.clientHeight : window.innerHeight);
+
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Два offscreen canvas для двухпроходного мягкого bloom
+        glowCanvas1.width = Math.max(1, Math.floor(width * 0.25));
+        glowCanvas1.height = Math.max(1, Math.floor(height * 0.25));
+        if (glowCtx1) glowCtx1.setTransform(0.25, 0, 0, 0.25, 0, 0);
+
+        glowCanvas2.width = Math.max(1, Math.floor(width * 0.10));
+        glowCanvas2.height = Math.max(1, Math.floor(height * 0.10));
+        if (glowCtx2) glowCtx2.setTransform(0.10, 0, 0, 0.10, 0, 0);
+
+        // Высокоплотная адаптивная сетка: ~86-94 столбцов на мобильном
+        const targetCols = width < 480 ? 88 : (width < 820 ? 102 : 118);
+        cellW = width / targetCols;
+        cellH = cellW * 1.24;
+
+        cols = Math.max(80, Math.floor(width / cellW));
+        const usableH = height * 0.77;
+        rows = Math.max(50, Math.floor(usableH / cellH));
+
+        gridX = (width - cols * cellW) * 0.5;
+        gridY = height * 0.055 + (usableH - rows * cellH) * 0.5;
+
+        allocateBuffers();
+      }
+
+      window.addEventListener("resize", resize);
+      resize();
+
+      // Переключатель палитры: ✦ Неон / 🌸 Пудра
+      let isNeon = true;
+      const paletteBtn = document.getElementById("paletteBtn");
+      if (paletteBtn) {
+        paletteBtn.addEventListener("click", () => {
+          isNeon = !isNeon;
+          paletteBtn.classList.toggle("active", isNeon);
+          paletteBtn.textContent = isNeon ? "✦ Неон" : "🌸 Пудра";
+        });
+      }
+
+      // Интерактивное вращение пальцем / мышью с инерцией
+      let userYaw = 0, userPitch = 0;
+      let velYaw = 0, velPitch = 0;
+      let isDragging = false, lastX = 0, lastY = 0;
+
+      canvas.addEventListener("pointerdown", (e) => {
+        isDragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        velYaw = 0;
+        velPitch = 0;
+      });
+      window.addEventListener("pointermove", (e) => {
+        if (!isDragging) return;
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        velYaw = dx * 0.0085;
+        velPitch = dy * 0.0065;
+        userYaw += velYaw;
+        userPitch = Math.max(-0.55, Math.min(0.55, userPitch + velPitch));
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+      window.addEventListener("pointerup", () => { isDragging = false; });
+      window.addEventListener("pointercancel", () => { isDragging = false; });
+
+      // Повтор анимации раскрытия
+      let startTime = performance.now();
+      const replayBtn = document.getElementById("replayBtn");
+      if (replayBtn) {
+        replayBtn.addEventListener("click", () => {
+          startTime = performance.now();
+          userYaw = 0;
+          userPitch = 0;
+          velYaw = 0;
+          velPitch = 0;
+          showToast("Распускаем бутон...");
+        });
+      }
+
+      function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+      function mix(a, b, t) { return a + (b - a) * t; }
+      function easeInOutCubic(x) {
+        const c = clamp(x, 0, 1);
+        return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+      }
+
+      // Ключевой свет и контровой свет для подповерхностного свечения (SSS)
+      const Llen = Math.hypot(0.30, 0.64, 0.71);
+      const LX = 0.30 / Llen, LY = 0.64 / Llen, LZ = 0.71 / Llen;
+      const BLlen = Math.hypot(-0.42, 0.52, -0.74);
+      const BLX = -0.42 / BLlen, BLY = 0.52 / BLlen, BLZ = -0.74 / BLlen;
+
+      function renderError(err) {
+        ctx.fillStyle = "#050408";
+        ctx.fillRect(0, 0, width, height);
+        ctx.fillStyle = "#ff85b3";
+        ctx.font = "13px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("Ошибка рендера: " + (err && err.message ? err.message : err), width / 2, height / 2);
+      }
+
+      let scrollOffset = 0;
+      let lastFrameTime = 0;
+
+      function animate(now) {
+        try {
+          if (!lastFrameTime) lastFrameTime = now;
+          const dt = Math.min((now - lastFrameTime) * 0.001, 0.05);
+          lastFrameTime = now;
+
+          if (!isDragging) {
+            userYaw += velYaw;
+            userPitch = clamp(userPitch + velPitch, -0.55, 0.55);
+            velYaw *= 0.92;
+            velPitch *= 0.92;
+          }
+
+          const t = (now - startTime) * 0.001;
+
+          // Плавная прокрутка терминала bloom.py
+          if (codeStreamEl) {
+            const halfH = codeStreamEl.scrollHeight * 0.5;
+            if (halfH > 0) {
+              scrollOffset = (scrollOffset + dt * 18) % halfH;
+              codeStreamEl.style.transform = `translateY(-${scrollOffset.toFixed(1)}px)`;
+            }
+          }
+
+          // Сброс Z-буфера
+          zbuf.fill(Infinity);
+
+          const yaw = t * 0.28 + userYaw;
+          const pitch = 0.62 + Math.sin(t * 0.42) * 0.065 + userPitch;
+          const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+          const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+
+          const cx = cols * 0.5;
+          const cy = rows * 0.52;
+          const baseScale = Math.min(cols * 0.52, rows * 0.60);
+          const scaleX = baseScale * 1.15;
+          const scaleY = baseScale * 0.93;
+
+          const isMobile = width < 520;
+          const uSteps = isMobile ? 28 : 34;
+          const vSteps = isMobile ? 20 : 24;
+          const du = 0.014;
+          const dv = 0.022;
+
+          // Хореография раскрытия бутона + мягкое непрерывное дыхание
+          const rawBloom = clamp((t - 0.35) / 4.8, 0, 1);
+          const breathe = 0.036 * Math.sin(t * 1.12);
+
+          for (let l = 0; l < LAYERS.length; l++) {
+            const layer = LAYERS[l];
+            const localT = clamp((rawBloom - layer.delay) / (1 - layer.delay), 0, 1);
+            const eased = easeInOutCubic(localT);
+            const layerBloom = clamp(eased + breathe * eased, 0, 1.06);
+
+            const tilt = mix(layer.tilt0, layer.tilt1, layerBloom);
+            const curlK = layer.curl * (0.24 + 0.76 * layerBloom);
+            const cupK = layer.cup;
+            const len = layer.len;
+            const maxW = layer.maxW;
+            const r0 = layer.r0;
+            const yOff = layer.yOff;
+            const layerAO = layer.ao;
+            const kPetals = layer.k;
+
+            for (let i = 0; i < kPetals; i++) {
+              const phi = (2 * Math.PI * i) / kPetals + l * 2.39996;
+              const cosPhi = Math.cos(phi);
+              const sinPhi = Math.sin(phi);
+              const rufflePhase = i * 1.85 + l * 1.15;
+
+              for (let iu = 1; iu <= uSteps; iu++) {
+                const u = iu / uSteps;
+                const u2 = u * u;
+                const u3 = u2 * u;
+                const sinPiU = Math.sin(Math.PI * u);
+
+                // Шёлковый, мягко закруглённый силуэт лепестка без острых углов
+                const halfW = maxW * Math.pow(Math.max(0.0001, Math.sin(Math.PI * Math.pow(u, 0.54))), 0.58);
+                const angle = tilt + curlK * u2;
+                const sinA = Math.sin(angle);
+                const cosA = Math.cos(angle);
+                const rAlong = u * len;
+                const radBase = r0 + rAlong * sinA;
+                const hBase = yOff + rAlong * cosA;
+
+                const uNext = u + du;
+                const uNext2 = uNext * uNext;
+                const sinPiUNext = Math.sin(Math.PI * Math.min(1, uNext));
+                const halfWNext = maxW * Math.pow(Math.max(0.0001, Math.sin(Math.PI * Math.pow(Math.min(0.999, uNext), 0.54))), 0.58);
+                const angleNext = tilt + curlK * uNext2;
+                const radBaseNext = r0 + (uNext * len) * Math.sin(angleNext);
+                const hBaseNext = yOff + (uNext * len) * Math.cos(angleNext);
+
+                // Бархатное затенение внутри чаши + светящаяся кромка кончика
+                const baseAO = Math.pow(clamp((u - 0.03) / 0.52, 0, 1), 1.42);
+                const lipRim = Math.pow(clamp((u - 0.58) / 0.42, 0, 1), 1.52);
+
+                for (let iv = -vSteps; iv <= vSteps; iv++) {
+                  const v = iv / vSteps;
+                  const v2 = v * v;
+                  const absV = v < 0 ? -v : v;
+
+                  // Изящная волнистость (ruffle) по краю лепестка
+                  const ruffle =
+                    Math.sin(v * Math.PI * 1.5 + rufflePhase) * 0.028 * u2 +
+                    Math.sin(v * Math.PI * 3.0 - rufflePhase * 0.7) * 0.012 * u3;
+                  const rad = radBase + cupK * (1 - v2) * sinPiU + ruffle;
+                  const h = hBase + ruffle * 0.65;
+                  const w = v * halfW;
+
+                  // dP/du
+                  const ruffleU =
+                    Math.sin(v * Math.PI * 1.5 + rufflePhase) * 0.028 * uNext2 +
+                    Math.sin(v * Math.PI * 3.0 - rufflePhase * 0.7) * 0.012 * uNext2 * uNext;
+                  const radU = radBaseNext + cupK * (1 - v2) * sinPiUNext + ruffleU;
+                  const hU = hBaseNext + ruffleU * 0.65;
+                  const wU = v * halfWNext;
+
+                  // dP/dv
+                  const vNext = v + dv;
+                  const ruffleV =
+                    Math.sin(vNext * Math.PI * 1.5 + rufflePhase) * 0.028 * u2 +
+                    Math.sin(vNext * Math.PI * 3.0 - rufflePhase * 0.7) * 0.012 * u3;
+                  const radV = radBase + cupK * (1 - vNext * vNext) * sinPiU + ruffleV;
+                  const hV = hBase + ruffleV * 0.65;
+                  const wV = vNext * halfW;
+
+                  const dux = radU - rad, duy = hU - h, duz = wU - w;
+                  const dvx = radV - rad, dvy = hV - h, dvz = wV - w;
+
+                  const lnx = duy * dvz - duz * dvy;
+                  const lny = duz * dvx - dux * dvz;
+                  const lnz = dux * dvy - duy * dvx;
+
+                  const wx = rad * cosPhi - w * sinPhi;
+                  const wz = rad * sinPhi + w * cosPhi;
+                  const wy = h;
+
+                  const rx = wx * cosY - wz * sinY;
+                  const rz1 = wx * sinY + wz * cosY;
+                  const ry = wy * cosP - rz1 * sinP;
+                  const rz = wy * sinP + rz1 * cosP;
+
+                  const camDist = 3.05;
+                  const depth = camDist - rz;
+                  if (depth <= 0.4) continue;
+
+                  const invD = 1.72 / depth;
+                  const gx = (cx + rx * scaleX * invD + 0.5) | 0;
+                  const gy = (cy - ry * scaleY * invD + 0.5) | 0;
+
+                  if (gx < 0 || gx >= cols || gy < 0 || gy >= rows) continue;
+
+                  const idx = gy * cols + gx;
+                  if (depth < zbuf[idx]) {
+                    zbuf[idx] = depth;
+
+                    const nwx = lnx * cosPhi - lnz * sinPhi;
+                    const nwz = lnx * sinPhi + lnz * cosPhi;
+                    let nrx = nwx * cosY - nwz * sinY;
+                    const nrz1 = nwx * sinY + nwz * cosY;
+                    let nry = lny * cosP - nrz1 * sinP;
+                    let nrz = lny * sinP + nrz1 * cosP;
+
+                    const nLen = Math.hypot(nrx, nry, nrz) || 1;
+                    nrx /= nLen;
+                    nry /= nLen;
+                    nrz /= nLen;
+
+                    if (nrz < 0) {
+                      nrx = -nrx;
+                      nry = -nry;
+                      nrz = -nrz;
+                    }
+
+                    const diffuse = clamp(nrx * LX + nry * LY + nrz * LZ, 0, 1);
+                    const backWrap = clamp((nrx * BLX + nry * BLY + nrz * BLZ + 0.65) * 0.65, 0, 1);
+                    const sss = backWrap * (0.28 + 0.72 * u) * (0.45 + 0.55 * absV);
+
+                    const sideRim = Math.pow(clamp((absV - 0.68) / 0.32, 0, 1), 1.62) * u;
+                    const fresnel = Math.pow(1 - clamp(nrz, 0, 1), 2.05) * (0.30 + 0.70 * u);
+                    const rim = clamp(lipRim * 0.90 + sideRim * 0.74 + fresnel * 0.54, 0, 1);
+
+                    const lum = clamp(
+                      (0.05 + 0.60 * diffuse + 0.22 * sss) * baseAO * layerAO + rim * (0.58 + 0.34 * layerAO),
+                      0,
+                      1
+                    );
+
+                    lumBuf[idx] = lum;
+                    rimBuf[idx] = rim;
+                    sssBuf[idx] = sss;
+                    uBuf[idx] = u;
+                    layerBuf[idx] = l;
+                  }
+                }
+              }
+            }
+          }
+
+          // Очистка основного холста глубоким бархатным фоном
+          ctx.fillStyle = "#050408";
+          ctx.fillRect(0, 0, width, height);
+
+          // Мягкий радиальный ореол за цветком
+          const gcx = gridX + cx * cellW;
+          const gcy = gridY + cy * cellH;
+          const gRad = Math.max(width, height) * 0.48;
+          const aura = ctx.createRadialGradient(gcx, gcy, 6, gcx, gcy, gRad);
+          if (isNeon) {
+            aura.addColorStop(0, "rgba(255, 32, 122, 0.25)");
+            aura.addColorStop(0.38, "rgba(110, 12, 56, 0.15)");
+          } else {
+            aura.addColorStop(0, "rgba(255, 192, 212, 0.20)");
+            aura.addColorStop(0.38, "rgba(140, 72, 102, 0.11)");
+          }
+          aura.addColorStop(1, "rgba(5, 4, 8, 0)");
+          ctx.fillStyle = aura;
+          ctx.fillRect(0, 0, width, height);
+
+          // Парящие микро-искры и мягкое боке на заднем плане
+          for (let i = 0; i < EMBERS.length; i++) {
+            const e = EMBERS[i];
+            e.y -= e.vy * dt;
+            e.x += (e.drift + Math.sin(t * 0.8 + e.phase) * 0.008) * dt;
+            if (e.y < -0.05) {
+              e.y = 1.05;
+              e.x = Math.random();
+            }
+            if (e.x < -0.05) e.x = 1.05;
+            if (e.x > 1.05) e.x = -0.05;
+
+            const twinkle = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * e.twinkleSpeed + e.phase));
+            const ex = e.x * width;
+            const ey = e.y * height;
+            const hue = isNeon ? 330 + e.hueOffset : 342 + e.hueOffset * 0.6;
+            const alpha = (isNeon ? 0.42 : 0.30) * twinkle;
+
+            ctx.fillStyle = `hsla(${hue.toFixed(0)}, ${isNeon ? 92 : 55}%, ${isNeon ? 76 : 86}%, ${alpha.toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(ex, ey, e.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Очистка bloom-буферов
+          if (glowCtx1) glowCtx1.clearRect(0, 0, width, height);
+          if (glowCtx2) glowCtx2.clearRect(0, 0, width, height);
+
+          const fontSize = Math.max(5.0, cellH * 0.92);
+          const fontStr = `700 ${fontSize.toFixed(1)}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace`;
+
+          ctx.font = fontStr;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+
+          if (glowCtx1) {
+            glowCtx1.font = fontStr;
+            glowCtx1.textAlign = "center";
+            glowCtx1.textBaseline = "middle";
+          }
+          if (glowCtx2) {
+            glowCtx2.font = fontStr;
+            glowCtx2.textAlign = "center";
+            glowCtx2.textBaseline = "middle";
+          }
+
+          // Отрисовка плотной сетки символов с многочастотными переливами
+          for (let row = 0; row < rows; row++) {
+            const py = gridY + (row + 0.5) * cellH;
+            const dy = row - cy;
+
+            for (let col = 0; col < cols; col++) {
+              const idx = row * cols + col;
+              if (zbuf[idx] === Infinity) continue;
+
+              const ch = WORD[(col + row * 3) % WORD.length];
+              const baseLum = lumBuf[idx];
+              const rim = rimBuf[idx];
+              const sss = sssBuf[idx];
+              const uVal = uBuf[idx];
+
+              const dx = col - cx;
+              const radDist = Math.hypot(dx, dy);
+              const wDiag = Math.sin(col * 0.13 - row * 0.10 - t * 2.4);
+              const wRad = Math.sin(radDist * 0.21 - t * 2.9);
+              const wSilk = Math.sin(col * 0.07 + row * 0.17 + t * 1.8);
+              const shimmer = 0.5 + 0.5 * (wDiag * 0.42 + wRad * 0.36 + wSilk * 0.22);
+
+              const lum = clamp(baseLum + (shimmer - 0.45) * 0.19 + rim * shimmer * 0.15, 0.04, 1);
+
+              let hue, sat, light;
+              if (isNeon) {
+                hue = 320 + shimmer * 24 + sss * 10 + rim * 12 + uVal * 5;
+                if (lum > 0.74) {
+                  const hi = (lum - 0.74) / 0.26;
+                  sat = mix(95, 24, hi);
+                  light = mix(72, 97, hi);
+                } else {
+                  sat = mix(88, 99, lum);
+                  light = mix(10, 72, Math.pow(lum / 0.74, 1.06));
+                }
+              } else {
+                hue = 334 + shimmer * 15 + uVal * 7;
+                if (lum > 0.74) {
+                  const hi = (lum - 0.74) / 0.26;
+                  sat = mix(52, 16, hi);
+                  light = mix(79, 98, hi);
+                } else {
+                  sat = mix(42, 60, lum);
+                  light = mix(16, 79, Math.pow(lum / 0.74, 1.02));
+                }
+              }
+
+              const px = gridX + (col + 0.5) * cellW;
+              const alpha = clamp(0.28 + lum * 0.72, 0.22, 1);
+              ctx.fillStyle = `hsla(${hue.toFixed(1)}, ${sat.toFixed(0)}%, ${light.toFixed(0)}%, ${alpha.toFixed(2)})`;
+              ctx.fillText(ch, px, py);
+
+              if (lum > 0.40) {
+                const gAlpha = clamp((lum - 0.36) * 1.18, 0.14, 0.96);
+                const gColor = `hsla(${hue.toFixed(1)}, ${Math.min(100, sat + 6).toFixed(0)}%, ${Math.min(98, light + 8).toFixed(0)}%, ${gAlpha.toFixed(2)})`;
+                if (glowCtx1) {
+                  glowCtx1.fillStyle = gColor;
+                  glowCtx1.fillText(ch, px, py);
+                }
+                if (glowCtx2 && lum > 0.54) {
+                  glowCtx2.fillStyle = gColor;
+                  glowCtx2.fillText(ch, px, py);
+                }
+              }
+            }
+          }
+
+          // Сложение двухслойного мобильного bloom
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          ctx.imageSmoothingEnabled = true;
+
+          if (glowCtx1) {
+            ctx.globalAlpha = isNeon ? 0.62 : 0.38;
+            ctx.drawImage(glowCanvas1, 0, 0, width, height);
+          }
+          if (glowCtx2) {
+            ctx.globalAlpha = isNeon ? 0.46 : 0.28;
+            ctx.drawImage(glowCanvas2, 0, 0, width, height);
+          }
+          ctx.restore();
+
+          requestAnimationFrame(animate);
+        } catch (err) {
+          renderError(err);
+        }
+      }
+
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
